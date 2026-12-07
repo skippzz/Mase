@@ -385,6 +385,44 @@ function drawLiveSchedule(
     y += liveDayHeight(day) * scale + gap;
   }
 }
+// LAGREE runs a short week of single-studio classes: only days with classes
+// get a card, and the cards fill two centred rows in weekday order.
+function drawCentredGrid(
+  ctx: CanvasRenderingContext2D,
+  schedule: LocationSchedule,
+) {
+  const days = schedule.days.filter((day) => day.sessions.length);
+  const columns = days.length <= 3 ? days.length : Math.ceil(days.length / 2);
+  const rows = [days.slice(0, columns), days.slice(columns)].filter(
+    (row) => row.length,
+  );
+  const pitch = 256.5,
+    card = 245,
+    rowGap = 40,
+    preferredTop = 572,
+    highestTop = 394,
+    bottom = 1670;
+  const tallest = (row: ClassDay[], size: number) =>
+    Math.max(...row.map((day) => dayHeight(ctx, day, size)));
+  const height = (size: number) =>
+    rows.reduce((sum, row) => sum + tallest(row, size), 0) +
+    rowGap * (rows.length - 1);
+  // A busier week first moves up towards the title, then tightens its rows.
+  let rowHeight = 55;
+  while (rowHeight >= 44 && highestTop + height(rowHeight) > bottom) rowHeight--;
+  if (rowHeight < 44)
+    throw new Error(
+      `${schedule.location} has too many classes for one readable image. Split the week across separate workbook exports.`,
+    );
+  const left = (1080 - (card + (columns - 1) * pitch)) / 2;
+  let y = Math.min(preferredTop, bottom - height(rowHeight));
+  for (const row of rows) {
+    row.forEach((day, index) =>
+      drawDay(ctx, day, left + index * pitch, y, rowHeight),
+    );
+    y += tallest(row, rowHeight) + rowGap;
+  }
+}
 export async function renderUaSchedule(
   schedule: LocationSchedule,
 ): Promise<ScheduleImage> {
@@ -400,6 +438,8 @@ export async function renderUaSchedule(
   ctx.textAlign = "left";
   if (schedule.location === "LIVE") {
     drawLiveSchedule(ctx, schedule);
+  } else if (schedule.location === "LAGREE") {
+    drawCentredGrid(ctx, schedule);
   } else {
     const firstTop = schedule.location === "MASLAK" ? 394 : 486;
     const first = schedule.days.filter((d) => d.day < 4),

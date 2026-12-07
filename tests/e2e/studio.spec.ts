@@ -108,6 +108,35 @@ test.beforeAll(async () => {
       }
     }
   }
+  // LAGREE keeps its merged weekday row but has no TRAINER / DERS headers.
+  const lagree = ua.addWorksheet("LAGREE");
+  for (const [range, label] of [
+    ["B1:D1", "PAZARTESİ"],
+    ["Z1:AD1", "CUMARTESİ"],
+    ["AE1:AH1", "PAZAR"],
+    ["A2:AG2", "STUDIO LAGREE"],
+  ]) {
+    lagree.mergeCells(range);
+    lagree.getCell(range.split(":")[0]).value = label;
+  }
+  for (const [time, trainer, title, start] of [
+    ["A", "B", "C", 9.25],
+    ["Z", "AA", "AB", 11.25],
+  ] as const) {
+    lagree.getCell(`${time}3`).value = start / 24;
+    lagree.getCell(`${time}3`).numFmt = "hh:mm";
+    lagree.getCell(`${trainer}3`).value = "VALERİYA";
+    lagree.getCell(`${title}3`).value = "LAGREE";
+  }
+  lagree.getCell("AE3").value = 0.375;
+  lagree.getCell("AE3").numFmt = "hh:mm";
+  // A hidden archive tab must never replace the visible MASLAK sheet.
+  const archive = ua.addWorksheet("MASLAK OG", { state: "hidden" });
+  ua.getWorksheet("MASLAK")!.eachRow((row) => row.eachCell((cell) => {
+    archive.getCell(cell.address).value = cell.value;
+    archive.getCell(cell.address).numFmt = cell.numFmt;
+  }));
+  archive.getCell("B4").value = "ARCHIVED";
   await ua.xlsx.writeFile(`${fixtureDir}/ua-week.xlsx`);
   const weekly = ua.addWorksheet("Maslak 19-25 EKİM");
   ua.getWorksheet("MASLAK")!.eachRow((row) => row.eachCell((cell) => {
@@ -563,7 +592,7 @@ test("UA weekly copies preserve long theme rides and a sixth LIVE day without us
   await page.getByRole("button", { name: "Download all as ZIP", exact: true }).click();
   const zip = await (await import("jszip")).default.loadAsync(await readFile((await (await result).path())!));
   await mkdir(info.outputDir, { recursive: true });
-  for (const location of ["MASLAK", "GÖKTÜRK", "LIVE"]) {
+  for (const location of ["MASLAK", "LAGREE", "GÖKTÜRK", "LIVE"]) {
     const bytes = await zip.file(`${location}-Weekly-Schedule.png`)!.async("nodebuffer");
     const metadata = await sharp(bytes).metadata();
     expect([metadata.width, metadata.height]).toEqual([1080, 1920]);
@@ -586,7 +615,7 @@ test("UA weekly copies preserve long theme rides and a sixth LIVE day without us
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("main UA workflow creates cover and all three schedules from one workbook, online and offline", async ({
+test("main UA workflow creates cover and all four schedules from one workbook, online and offline", async ({
   page,
   context,
   browserName,
@@ -612,6 +641,9 @@ test("main UA workflow creates cover and all three schedules from one workbook, 
   await expect(
     page.getByAltText("MASLAK weekly schedule preview"),
   ).toBeVisible();
+  await expect(page.locator(".ua-worksheet-choices")).toHaveCount(0);
+  await expect(page.locator(".data-review")).toContainText("Worksheet: MASLAK");
+  await expect(page.locator(".data-review")).not.toContainText("ARCHIVED");
   const result = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Download all as ZIP", exact: true })
@@ -622,6 +654,7 @@ test("main UA workflow creates cover and all three schedules from one workbook, 
   await mkdir(info.outputDir, { recursive: true });
   expect(Object.keys(zip.files)).toEqual([
     "MASLAK-Weekly-Schedule.png",
+    "LAGREE-Weekly-Schedule.png",
     "GÖKTÜRK-Weekly-Schedule.png",
     "LIVE-Weekly-Schedule.png",
     "01-Cover.png",
@@ -632,6 +665,23 @@ test("main UA workflow creates cover and all three schedules from one workbook, 
     expect([dimensions.width, dimensions.height]).toEqual([1080, 1920]);
     if (name === "MASLAK-Weekly-Schedule.png")
       await writeFile(`${info.outputDir}/ua-maslak.png`, bytes);
+    if (name === "LAGREE-Weekly-Schedule.png") {
+      const { data, info: pixels } = await sharp(bytes)
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const border = (x: number, y: number) => {
+        const index = (y * pixels.width + x) * pixels.channels;
+        return [...data.subarray(index, index + 3)];
+      };
+      // Monday and Saturday have classes; Sunday does not and gets no card.
+      // The two cards sit side by side, centred, with their top border at 572.
+      expect(border(412, 572)).toEqual([215, 223, 32]);
+      expect(border(668, 572)).toEqual([215, 223, 32]);
+      expect(border(156, 572)).not.toEqual([215, 223, 32]);
+      expect(border(924, 572)).not.toEqual([215, 223, 32]);
+      await writeFile(`${info.outputDir}/ua-lagree.png`, bytes);
+    }
     if (name === "LIVE-Weekly-Schedule.png") {
       const { data, info: pixels } = await sharp(bytes)
         .removeAlpha()
@@ -719,6 +769,7 @@ test("main UA workflow creates cover and all three schedules from one workbook, 
   const directImages = [
     ["Download cover PNG", "01-Cover.png"],
     ["Download MASLAK PNG", "MASLAK-Weekly-Schedule.png"],
+    ["Download LAGREE PNG", "LAGREE-Weekly-Schedule.png"],
     ["Download GÖKTÜRK PNG", "GÖKTÜRK-Weekly-Schedule.png"],
     ["Download LIVE PNG", "LIVE-Weekly-Schedule.png"],
   ];

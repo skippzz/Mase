@@ -10,6 +10,7 @@ import { FileDrop, Field, Modal, Notice } from "../components/ui";
 import { parseWorkbook } from "../lib/spreadsheet";
 import {
   extractUaSchedules,
+  UA_LOCATIONS,
   uaWorksheetChoices,
   type ScheduleImport,
   type WorksheetSelection,
@@ -186,7 +187,7 @@ export function WeeklySchedules({
             <FileDrop
               accept=".xlsx"
               label="Drop the UA weekly workbook here"
-              detail="MASLAK · GÖKTÜRK · UA+ FILM / LIVE. Everything is processed on this device."
+              detail="MASLAK · LAGREE · GÖKTÜRK · UA+ FILM / LIVE. Everything is processed on this device."
               disabled={busy || uploading}
               onFile={upload}
             />
@@ -253,7 +254,7 @@ export function WeeklySchedules({
               <i>02</i>Your weekly image set
             </span>
             <div className="ua-location-list">
-              {(["MASLAK", "GÖKTÜRK", "LIVE"] as const).map((location) => {
+              {UA_LOCATIONS.map((location) => {
                 const data = imported?.locations.find(
                   (s) => s.location === location,
                 );
@@ -293,7 +294,7 @@ export function WeeklySchedules({
               role="group"
               aria-label="Download individual story images"
             >
-              {(["Cover", "MASLAK", "GÖKTÜRK", "LIVE"] as const).map(
+              {(["Cover", ...UA_LOCATIONS] as const).map(
                 (label) => {
                   const image = images.find(
                     (image) => image.location === label,

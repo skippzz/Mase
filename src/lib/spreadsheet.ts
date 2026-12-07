@@ -135,6 +135,7 @@ export async function parseWorkbook(file: File): Promise<WorkbookData> {
       cells,
       rowCount: sheet.rowCount,
       columnCount: sheet.columnCount,
+      ...(sheet.state === "visible" ? {} : { hidden: true }),
     };
   });
   if (!sheets.length) throw new Error("This workbook has no worksheets.");

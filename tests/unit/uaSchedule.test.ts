@@ -41,6 +41,42 @@ function grid(): Worksheet {
     },
   };
 }
+// The LAGREE tab as Excel saves it: weekday headings in the first row with no
+// TRAINER / DERS row beneath, and merged cells repeating their value. `shift`
+// moves the classes down to make room for a restored header row.
+function lagree(shift = 0): Worksheet {
+  const cells: Worksheet["cells"] = {};
+  const put = (address: string, value: string | number | Date) => {
+    cells[address] = { value, text: String(value) };
+  };
+  const span = (row: number, from: number, to: number, value: string) => {
+    for (let column = from; column <= to; column++) {
+      let name = "";
+      for (let n = column; n > 0; n = Math.floor((n - 1) / 26))
+        name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+      put(`${name}${row}`, value);
+    }
+  };
+  span(1, 2, 4, "PAZARTESİ");
+  span(1, 7, 9, "SALI");
+  span(1, 26, 30, "CUMARTESİ");
+  span(1, 31, 34, "PAZAR");
+  span(2 + shift, 1, 33, "STUDIO LAGREE");
+  const first = 3 + shift, second = 4 + shift;
+  put(`A${first}`, new Date("1899-12-30T09:15:00Z"));
+  put(`B${first}`, "MICHEL");
+  put(`C${first}`, "LAGREE");
+  put(`A${second}`, new Date("1899-12-30T10:15:00Z"));
+  put(`F${first}`, new Date("1899-12-30T09:15:00Z"));
+  put(`F${second}`, new Date("1899-12-30T10:15:00Z"));
+  put(`G${second}`, "VALERİYA");
+  put(`H${second}`, "LAGREE");
+  put(`Z${first}`, new Date("1899-12-30T11:15:00Z"));
+  put(`AA${first}`, "MICHEL");
+  put(`AB${first}`, "LAGREE");
+  put(`AE${first}`, new Date("1899-12-30T09:00:00Z"));
+  return { name: "LAGREE", rowCount: second, columnCount: 34, cells };
+}
 describe("UA weekly schedule extraction", () => {
   it("uses the single weekly copy instead of the undated base, including decomposed Turkish sheet names", () => {
     const base = grid();
@@ -108,7 +144,57 @@ describe("UA weekly schedule extraction", () => {
     const result = extractUaSchedules(workbook);
     expect(result.locations[0].location).toBe("LIVE");
     expect(result.locations[0].days[0].sessions[0].extra).toBe("40 MIN");
-    expect(result.warnings).toHaveLength(2);
+    expect(result.warnings).toHaveLength(3);
+  });
+  it("reads a LAGREE tab that has a weekday row but no TRAINER / DERS headers", () => {
+    const sheet = lagree();
+    const workbook: WorkbookData = { name: "week.xlsx", sheets: [sheet], warnings: [] };
+    const schedule = extractUaSchedules(workbook).locations[0];
+    expect(schedule.location).toBe("LAGREE");
+    expect(schedule.count).toBe(3);
+    expect(schedule.days.map((day) => [day.label, day.sessions.length])).toEqual([
+      ["MONDAY", 1],
+      ["TUESDAY", 1],
+      ["SATURDAY", 1],
+      ["SUNDAY", 0],
+    ]);
+    expect(
+      schedule.days.flatMap((day) =>
+        day.sessions.map((s) => [s.time, s.trainer, s.title, s.extra, s.group, s.source]),
+      ),
+    ).toEqual([
+      ["09:15", "MICHEL", "LAGREE", "", "studio", "LAGREE!A3:D3"],
+      ["10:15", "VALERİYA", "LAGREE", "", "studio", "LAGREE!F4:I4"],
+      ["11:15", "MICHEL", "LAGREE", "", "studio", "LAGREE!Z3:AC3"],
+    ]);
+    // The same tab with the usual headers restored reads identically.
+    const headed = lagree(1);
+    for (const [trainer, title] of [["B", "C"], ["G", "H"], ["AA", "AB"], ["AF", "AG"]]) {
+      headed.cells[`${trainer}2`] = { value: "TRAINER", text: "TRAINER" };
+      headed.cells[`${title}2`] = { value: "DERS", text: "DERS" };
+    }
+    expect(
+      extractLocation(headed, "LAGREE").days.map((day) =>
+        day.sessions.map((s) => [s.time, s.trainer, s.title]),
+      ),
+    ).toEqual(
+      schedule.days.map((day) => day.sessions.map((s) => [s.time, s.trainer, s.title])),
+    );
+  });
+  it("reports headerless classes without a time and tabs without any day headings", () => {
+    const sheet = lagree();
+    delete sheet.cells.F4;
+    expect(() => extractLocation(sheet, "LAGREE")).toThrow("LAGREE!F4");
+    const blank = lagree();
+    for (const address of Object.keys(blank.cells))
+      if (address.endsWith("1") && !/\d\d$/.test(address)) delete blank.cells[address];
+    expect(() => extractLocation(blank, "LAGREE")).toThrow("weekday row");
+  });
+  it("ignores hidden archive tabs when choosing each location's worksheet", () => {
+    const archive = { ...grid(), name: "MASLAK OG", hidden: true };
+    const workbook: WorkbookData = { name: "week.xlsx", sheets: [archive, grid()], warnings: [] };
+    expect(uaWorksheetChoices(workbook)[0]).toMatchObject({ location: "MASLAK", preferred: "MASLAK" });
+    expect(extractUaSchedules(workbook).locations[0].sheet).toBe("MASLAK");
   });
   it("identifies malformed headers, missing classes, missing trainers and invalid class times by cell address", () => {
     let sheet = grid();

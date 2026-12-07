@@ -42,6 +42,7 @@ export interface Worksheet {
   cells: Record<string, SheetCell>;
   rowCount: number;
   columnCount: number;
+  hidden?: boolean;
 }
 export interface WorkbookData {
   name: string;
